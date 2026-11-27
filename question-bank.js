@@ -1,7 +1,8 @@
 /**
  * IELTS Speaking question bank: September–December 2026.
- * Compiled from candidate reports (ieltsactualtests, readingielts) — see
- * "雅思口說題庫 2026 年 9–12 月". Sample questions are paraphrased.
+ * Compiled from candidate reports (ieltsactualtests, readingielts, tryashore,
+ * ielts9) — see "雅思口說題庫 2026 年 9–12 月". Sample questions are paraphrased.
+ * Some retained topics were last reported in May–August 2026.
  * `isNew` marks topics that first appeared this season; they are drawn more often.
  * Replace this file when the season changes (January / May / September).
  */
@@ -58,6 +59,15 @@ const PART1_TOPICS = [
   { topic: "Jokes and comedy", samples: ["Are you good at telling jokes?", "Do you like watching comedies?"] },
   { topic: "Sports programmes", samples: ["Do you like watching sport on TV?", "Have you ever been to a stadium to watch a match?"] },
   { topic: "Friends", samples: ["Where do you meet your friends now compared with the past?", "Do you prefer meeting one friend or a group?"] },
+  { topic: "Days off", isNew: true, samples: ["What do you usually do on your days off?", "Do you prefer spending a day off alone or with friends?", "What would you do with a whole free day?"] },
+  { topic: "Flowers and plants", isNew: true, samples: ["Do you keep any plants at home?", "Did you learn to grow plants as a child?", "Have you ever given someone flowers?"] },
+  { topic: "Punctuality", isNew: true, samples: ["Are you a punctual person?", "How do you feel when others are late?", "How do you make sure you're on time?"] },
+  { topic: "Dreams at night", isNew: true, samples: ["Can you remember your dreams?", "Do you share your dreams with others?", "Do you think dreams have special meanings?"] },
+  { topic: "The city you live in", samples: ["What do you like most about living in your city?", "What's the best way to get around it?", "Where would you take a visiting friend?"] },
+  { topic: "Food", samples: ["What was your favourite food as a child?", "Has the food you enjoy changed as you've got older?", "How important is eating together in your culture?"] },
+  { topic: "Books and reading", samples: ["When do you have most time to read?", "Do you read more or less than when you were younger?", "Have you ever read a book after watching the film?"] },
+  { topic: "Team sports", samples: ["Have you ever played in a sports team?", "Are team sports popular in your country?", "Would you like to try a new team sport?"] },
+  { topic: "Typing", samples: ["How often do you type on a keyboard?", "Did you learn to type at school?", "Is typing or handwriting easier for you?"] },
 ];
 
 // Part 3 discussion directions, shared by related cue cards
@@ -74,6 +84,12 @@ const PART3_DIRECTIONS = {
   teamwork: "Advantages and disadvantages of teamwork; how to make talks more engaging.",
   technology: "Whether people rely too much on technology; whether instant messaging makes people less patient.",
   environment: "Whether individuals or governments are responsible for the environment; whether laws or education work better.",
+  work: "What makes a job satisfying; salary versus job satisfaction; what makes a company successful; how jobs will change in the future.",
+  gifts: "Why people give gifts; whether expensive gifts are better; how celebrations and gift-giving have changed; homemade versus bought gifts.",
+  transport: "The causes of traffic congestion; how cities can improve public transport; whether people should drive less; the future of travel.",
+  tourism: "Why people revisit places; the effects of tourism on local people; how cities attract visitors; travelling alone versus with others.",
+  laws: "Why societies need laws; whether strict punishment works; how ordinary people can influence new laws; laws versus education.",
+  helping: "Why people help strangers; whether people are less helpful than in the past; honesty and returning lost property; how communities support each other.",
 };
 
 const PART2_CARDS = [
@@ -95,6 +111,11 @@ const PART2_CARDS = [
   { card: "a sportsperson who did well at a sporting event", isNew: true, part3: "health" },
   { card: "someone who always wanted to work in medicine", part3: "health" },
   { card: "an interview with a famous person that you watched", isNew: true, part3: "fame" },
+  { card: "a person you met only once recently and want to know more about", isNew: true, part3: "friendship" },
+  { card: "a famous person in your local area", isNew: true, part3: "fame" },
+  { card: "a person who solved a problem in a smart way", part3: "decisions" },
+  { card: "a person who often helps others", part3: "helping" },
+  { card: "a person who works in a successful company", part3: "work" },
   // Places
   { card: "a crowded place you have been to", isNew: true, part3: "crowds" },
   { card: "a noisy place you have been to", isNew: true, part3: "crowds" },
@@ -104,6 +125,10 @@ const PART2_CARDS = [
   { card: "a place where you remember feeling bored" },
   { card: "a person's home that you liked but would not want to live in" },
   { card: "a tall building you like or dislike", part3: "publicPlaces" },
+  { card: "a city you have been to and would like to visit again", isNew: true, part3: "tourism" },
+  { card: "a place you would like to visit in your free time", part3: "publicPlaces" },
+  { card: "a quiet place you like to go to", part3: "crowds" },
+  { card: "an important river or lake in your country", part3: "environment" },
   // Events and experiences
   { card: "a party you went to that celebrated a special event", isNew: true },
   { card: "an enjoyable evening you spent with friends", isNew: true, part3: "friendship" },
@@ -120,7 +145,17 @@ const PART2_CARDS = [
   { card: "a time you worked in a group", part3: "teamwork" },
   { card: "a time you waited a long time for a reply", part3: "technology" },
   { card: "an important decision you made that you were pleased with", part3: "decisions" },
-  { card: "an ambition you have had for a long time" },
+  { card: "an ambition you have had for a long time", part3: "work" },
+  { card: "a new skill you learned as a child", isNew: true, part3: "learning" },
+  { card: "a course that impressed you", isNew: true, part3: "learning" },
+  { card: "a time you lost something in a public place", isNew: true, part3: "helping" },
+  { card: "a change or habit that saves you a lot of time", isNew: true, part3: "technology" },
+  { card: "a change you made recently", part3: "decisions" },
+  { card: "a special day out that didn't cost much money", part3: "money" },
+  { card: "something you did to learn another language", part3: "learning" },
+  { card: "a happy event you organised successfully", part3: "teamwork" },
+  { card: "a time you were stuck in a traffic jam for a long time", part3: "transport" },
+  { card: "a bicycle, motorbike or car trip you would like to go on", part3: "transport" },
   // Objects, media and issues
   { card: "a film you did not like", isNew: true, part3: "media" },
   { card: "an exciting book you enjoyed reading", isNew: true, part3: "media" },
@@ -131,4 +166,12 @@ const PART2_CARDS = [
   { card: "a problem you had with technology", part3: "technology" },
   { card: "a type of food you eat on special occasions" },
   { card: "a law your country should have to help the environment", part3: "environment" },
+  { card: "a gift you would like to buy for a friend", isNew: true, part3: "gifts" },
+  { card: "something you can't live without (not a phone or computer)", isNew: true, part3: "money" },
+  { card: "a special cake you received from someone", part3: "gifts" },
+  { card: "a programme you like to watch", part3: "media" },
+  { card: "a program or app on your phone or computer", part3: "technology" },
+  { card: "a piece of technology (not a phone) you would like to own", part3: "technology" },
+  { card: "a perfect job you would like to have in the future", part3: "work" },
+  { card: "a new law you would like to introduce in your country", part3: "laws" },
 ];
