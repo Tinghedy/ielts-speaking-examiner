@@ -655,6 +655,10 @@ function onEndClick() {
 
 // ─── Periodic checks (timers) ─────────────────────────────────────────────────
 
+function examinerSpeaking() {
+  return Boolean(state.player && state.player.isPlaying(ECHO_TAIL_MS));
+}
+
 function tick() {
   if (state.phase === PHASE.EXAM && !state.isReconnecting) {
     const partElapsed = secondsSince(state.partStartedAt);
@@ -670,6 +674,10 @@ function tick() {
     }
 
     const now = Date.now();
+    // The tool call arrives before the examiner's audio finishes playing (the
+    // model generates faster than real time), so hold the full minute until the
+    // examiner has stopped reading the cue card aloud.
+    if (state.part2.stage === "prep" && examinerSpeaking()) state.part2.endsAt = now + TIMING.prepSec * 1000;
     if (state.part2.stage === "prep" && now >= state.part2.endsAt) finishPreparation();
     if (state.part2.stage === "speaking" && now >= state.part2.endsAt) finishLongTurn();
     checkExaminerSilence(now);
@@ -792,7 +800,9 @@ function renderTimer() {
     const left = (state.part2.endsAt - now) / 1000;
     label.textContent = "Part 2 準備時間";
     clock.textContent = formatClock(left);
-    hint.textContent = "可以在紙上做筆記，麥克風暫停收音";
+    hint.textContent = examinerSpeaking()
+      ? "考官唸完題卡後開始計時，麥克風暫停收音"
+      : "可以在紙上做筆記，麥克風暫停收音";
     progress = 1 - left / TIMING.prepSec;
     card.dataset.mode = "prep";
   } else if (state.phase === PHASE.EXAM && state.part2.stage === "waiting") {
