@@ -162,7 +162,16 @@ function transcriptAsText() {
 
 // ─── Exam flow ────────────────────────────────────────────────────────────────
 
+// The examiner has started: this session's topics now count as used. Called on
+// the first audio, transcription or part change, whichever arrives first.
+function markTopicsUsed() {
+  if (state.topicsRecorded || state.phase !== PHASE.EXAM || !state.examTopics) return;
+  state.topicsRecorded = true;
+  rememberTopics(state.examTopics, state.plan);
+}
+
 function setPart(part) {
+  markTopicsUsed();
   if (!state.plan.includes(part) || part === state.part) return;
   state.part = part;
   state.partStartedAt = Date.now();
@@ -456,6 +465,7 @@ function handleMessage(client, message, isResumed) {
     case MultimodalLiveResponseType.AUDIO:
       state.lastExaminerAt = Date.now();
       state.examinerAudioReceived = true;
+      markTopicsUsed();
       if (state.player) state.player.play(message.data);
       break;
 
@@ -468,11 +478,8 @@ function handleMessage(client, message, isResumed) {
 
     case MultimodalLiveResponseType.OUTPUT_TRANSCRIPTION:
       if (!message.data.finished) {
-        if (state.part === 0 && state.phase === PHASE.EXAM) {
-          // The examiner has started: these topics now count as used
-          rememberTopics(state.examTopics, state.plan);
-          setPart(state.plan[0]);
-        }
+        markTopicsUsed();
+        if (state.part === 0 && state.phase === PHASE.EXAM) setPart(state.plan[0]);
         state.lastExaminerAt = Date.now();
         addTranscript("examiner", message.data.text);
       }
@@ -618,6 +625,7 @@ function resetExam() {
     transcript: [],
     hintLog: [],
     examinerAudioReceived: false,
+    topicsRecorded: false,
     lastCandidateAt: 0,
     lastExaminerAt: 0,
     nudgedFor: 0, // lastCandidateAt of the answer we already nudged after
