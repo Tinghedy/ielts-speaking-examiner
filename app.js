@@ -168,6 +168,7 @@ function markTopicsUsed() {
   if (state.topicsRecorded || state.phase !== PHASE.EXAM || !state.examTopics) return;
   state.topicsRecorded = true;
   rememberTopics(state.examTopics, state.plan);
+  clearPicks(); // Picks are for one session; choose again for the next
 }
 
 function setPart(part) {
@@ -359,6 +360,158 @@ function populateModes() {
   select.value = state.mode;
 }
 
+// ─── Topic picker ─────────────────────────────────────────────────────────────
+
+const picker = {
+  tab: null, // part1 | part2; null follows the practice mode
+  picked: { opener: null, part1: [], part2: null }, // topic / card names
+  built: false,
+  shownPhase: null,
+};
+
+// The mode the next session will use (state.mode keeps the finished session's)
+function nextModeParts() {
+  return PRACTICE_MODES[$("modeSelect").value]?.parts || [1, 2, 3];
+}
+
+function groupByCategory(list) {
+  const groups = new Map();
+  for (const item of list) {
+    if (!groups.has(item.category)) groups.set(item.category, []);
+    groups.get(item.category).push(item);
+  }
+  return groups;
+}
+
+function pickerChip(kind, name, label, isNew) {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = kind === "part2" ? "chip card" : "chip";
+  Object.assign(chip.dataset, { kind, name, search: label.toLowerCase() });
+  chip.setAttribute("aria-pressed", "false");
+  const text = document.createElement("span");
+  text.className = "chip-text";
+  text.textContent = label;
+  chip.append(text);
+  if (isNew) {
+    const badge = document.createElement("span");
+    badge.className = "chip-new";
+    badge.textContent = "新題";
+    chip.append(badge);
+  }
+  const count = document.createElement("span");
+  count.className = "chip-count";
+  chip.append(count);
+  return chip;
+}
+
+function pickerGroup(title, hint, chips) {
+  const group = document.createElement("section");
+  group.className = "picker-group";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  if (hint) {
+    const small = document.createElement("small");
+    small.textContent = hint;
+    heading.append(small);
+  }
+  const grid = document.createElement("div");
+  grid.className = "chip-grid";
+  grid.append(...chips);
+  group.append(heading, grid);
+  return group;
+}
+
+function buildPicker() {
+  const part1 = $("pickerPart1");
+  part1.append(pickerGroup("開場題", "選 1 個，考官會先問這題", PART1_OPENERS.map((t) => pickerChip("opener", t.topic, t.topic, false))));
+  for (const [category, items] of groupByCategory(PART1_TOPICS)) {
+    part1.append(pickerGroup(category, "", items.map((t) => pickerChip("part1", t.topic, t.topic, t.isNew))));
+  }
+  const part2 = $("pickerPart2");
+  for (const [category, items] of groupByCategory(PART2_CARDS)) {
+    part2.append(pickerGroup(category, "", items.map((c) => pickerChip("part2", c.card, `Describe ${c.card}`, c.isNew))));
+  }
+  picker.built = true;
+}
+
+function togglePick(kind, name) {
+  const p = picker.picked;
+  if (kind === "opener") p.opener = p.opener === name ? null : name;
+  else if (kind === "part2") p.part2 = p.part2 === name ? null : name;
+  else if (p.part1.includes(name)) p.part1 = p.part1.filter((n) => n !== name);
+  else p.part1 = [...p.part1, name].slice(-2); // Part 1 has two topics: keep the latest two
+  renderPicker();
+}
+
+function clearPicks() {
+  picker.picked = { opener: null, part1: [], part2: null };
+}
+
+function pickerSummary(parts) {
+  const p = picker.picked;
+  const bits = [];
+  if (parts.includes(1)) {
+    if (p.opener) bits.push(`開場 ${p.opener}`);
+    if (p.part1.length) bits.push(`Part 1 ${p.part1.join("、")}${p.part1.length < 2 ? "＋1 個自動抽" : ""}`);
+  }
+  if ((parts.includes(2) || parts.includes(3)) && p.part2) bits.push(`題卡 Describe ${p.part2}`);
+  return bits.length ? `這次練：${bits.join(" · ")}` : "還沒選，會全部自動抽題";
+}
+
+function renderPicker() {
+  const el = $("picker");
+  const visible = state.phase === PHASE.IDLE || state.phase === PHASE.DONE;
+  el.hidden = !visible;
+  // Fold away after a session so the transcript and feedback come first
+  if (state.phase !== picker.shownPhase) {
+    if (state.phase === PHASE.DONE) el.open = false;
+    if (state.phase === PHASE.IDLE) el.open = true;
+    picker.shownPhase = state.phase;
+  }
+  if (!visible) return;
+  if (!picker.built) buildPicker();
+
+  const parts = nextModeParts();
+  const usesPart1 = parts.includes(1);
+  const usesCard = parts.includes(2) || parts.includes(3);
+  const tab = picker.tab || (usesPart1 ? "part1" : "part2");
+
+  $("pickerSummary").textContent = pickerSummary(parts);
+  for (const [id, key, used] of [["pickerTab1", "part1", usesPart1], ["pickerTab2", "part2", usesCard]]) {
+    $(id).setAttribute("aria-selected", String(tab === key));
+    $(id).classList.toggle("unused", !used);
+  }
+  $("pickerPart1").hidden = tab !== "part1";
+  $("pickerPart2").hidden = tab !== "part2";
+  $("pickerNote").textContent =
+    tab === "part1"
+      ? usesPart1
+        ? "選 1 個開場題，再選最多 2 個話題。"
+        : "這次的練習範圍沒有 Part 1，這裡選的話題用不到。"
+      : usesCard
+        ? "選 1 張題卡，Part 3 會延伸討論同一個主題。"
+        : "這次的練習範圍沒有 Part 2／3，這裡選的題卡用不到。";
+
+  const times = { opener: timesPractised("opener"), part1: timesPractised("part1"), part2: timesPractised("part2") };
+  const query = $("pickerSearch").value.trim().toLowerCase();
+  const p = picker.picked;
+  for (const chip of el.querySelectorAll(".chip")) {
+    const { kind, name } = chip.dataset;
+    const selected = kind === "part1" ? p.part1.includes(name) : p[kind] === name;
+    chip.classList.toggle("selected", selected);
+    chip.setAttribute("aria-pressed", String(selected));
+    const n = times[kind][name] || 0;
+    chip.querySelector(".chip-count").textContent = n ? `練過 ${n} 次` : "";
+    chip.hidden = Boolean(query) && !chip.dataset.search.includes(query);
+  }
+  for (const group of el.querySelectorAll(".picker-group")) {
+    group.hidden = !group.querySelector(".chip:not([hidden])");
+  }
+  const panel = tab === "part1" ? $("pickerPart1") : $("pickerPart2");
+  $("pickerEmpty").hidden = Boolean(panel.querySelector(".picker-group:not([hidden])"));
+}
+
 // ─── Connection ───────────────────────────────────────────────────────────────
 
 // With a saved API key the browser connects directly (static hosting).
@@ -432,7 +585,7 @@ async function startExam() {
     await state.streamer.start($("micSelect").value || null);
     populateMics();
 
-    state.examTopics = pickExamTopics();
+    state.examTopics = pickExamTopics(picker.picked);
     state.systemInstruction = buildSystemInstruction(state.examTopics, state.plan);
     state.client = await createClient(null);
     state.streamer.client = state.client;
@@ -713,6 +866,7 @@ function checkExaminerSilence(now) {
 
 function render() {
   renderStatus();
+  renderPicker();
   renderButtons();
   renderParts();
   renderMic();
@@ -1976,6 +2130,24 @@ window.addEventListener("DOMContentLoaded", () => {
       applyMode(e.target.value);
       renderParts();
     }
+    picker.tab = null; // Show the tab the new mode needs
+    renderPicker();
+  });
+
+  $("picker").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (chip) togglePick(chip.dataset.kind, chip.dataset.name);
+    const tab = e.target.closest(".picker-tab");
+    if (tab) {
+      picker.tab = tab.dataset.tab;
+      renderPicker();
+    }
+  });
+  $("pickerSearch").addEventListener("input", renderPicker);
+  $("pickerClear").addEventListener("click", () => {
+    clearPicks();
+    $("pickerSearch").value = "";
+    renderPicker();
   });
 
   hints.on = loadHintsPref();

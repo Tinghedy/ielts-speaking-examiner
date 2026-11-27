@@ -18,8 +18,9 @@ const PRACTICE_MODES = {
   p3: { parts: [3], label: "只練 Part 3" },
 };
 
-// How many recent sessions to skip, per group
-const COOLDOWN = { opener: 2, part1: 4, part2: 8 };
+// How many recent sessions to skip, per group. There are only a few openers, so
+// they skip all but one and come up in a fixed rotation.
+const COOLDOWN = { opener: PART1_OPENERS.length - 1, part1: 4, part2: 8 };
 
 const TOPIC_GROUPS = {
   opener: { list: () => PART1_OPENERS, nameOf: (t) => t.topic },
@@ -73,13 +74,25 @@ function rememberTopics(selection, parts) {
   }
 }
 
+// How many times each topic has been practised on this device, by name
+function timesPractised(key) {
+  const { list, nameOf } = TOPIC_GROUPS[key];
+  const { counts = {} } = loadUsage()[key] || {};
+  const times = {};
+  for (const item of list()) {
+    const uses = counts[nameOf(item)] || 0;
+    times[nameOf(item)] = Math.round(item.isNew ? uses * 2 : uses);
+  }
+  return times;
+}
+
 // Draw from the least-used topics, skipping recent sessions' when possible
-function drawTopics(key, count, usage) {
+function drawTopics(key, count, usage, exclude = []) {
   const { list, nameOf } = TOPIC_GROUPS[key];
   const { counts = {}, recent = [] } = usage[key] || {};
   const cooling = recent.slice(0, COOLDOWN[key]).flat();
   const uses = (item) => counts[nameOf(item)] || 0;
-  const pool = [...list()];
+  const pool = list().filter((item) => !exclude.includes(nameOf(item)));
   const picked = [];
   while (picked.length < count && pool.length) {
     const fresh = pool.filter((item) => !cooling.includes(nameOf(item)));
@@ -93,12 +106,16 @@ function drawTopics(key, count, usage) {
   return picked;
 }
 
-function pickExamTopics() {
+// Uses the topics the candidate picked ({ opener, part1: [], part2 } by name)
+// and draws the rest
+function pickExamTopics(picked = {}) {
   const usage = loadUsage();
+  const find = (key, name) => TOPIC_GROUPS[key].list().find((item) => TOPIC_GROUPS[key].nameOf(item) === name);
+  const chosen1 = (picked.part1 || []).map((name) => find("part1", name)).filter(Boolean).slice(0, 2);
   return {
-    opener: drawTopics("opener", 1, usage)[0],
-    part1: drawTopics("part1", 2, usage),
-    part2: drawTopics("part2", 1, usage)[0],
+    opener: find("opener", picked.opener) || drawTopics("opener", 1, usage)[0],
+    part1: [...chosen1, ...drawTopics("part1", 2 - chosen1.length, usage, chosen1.map((t) => t.topic))],
+    part2: find("part2", picked.part2) || drawTopics("part2", 1, usage)[0],
   };
 }
 
