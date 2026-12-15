@@ -390,6 +390,7 @@ body {
   color: var(--text);
 }
 .history-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.history-dialog[open] > * { flex-shrink: 0; }
 .history-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .history-dialog-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .history-dialog-title { min-width: 0; }
@@ -397,6 +398,11 @@ body {
 .history-dialog-title .tip { margin-top: 2px; }
 .history-dialog-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .history-dialog-actions .btn { margin-top: 0; }
+.history-record table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+.history-record th, .history-record td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+.history-tutor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+.history-tutor-head h2 { font-size: 1.05rem; }
+.history-tutor-head .btn { margin-top: 0; }
 .history-transcript { white-space: pre-wrap; font: inherit; font-size: 0.82rem; color: var(--text); background: var(--panel-2); border-radius: 8px; padding: 10px 12px; margin-top: 6px; max-height: 40vh; overflow-y: auto; }
 
 /* Study list */

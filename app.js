@@ -241,7 +241,7 @@ function requestFeedback(endedByUser) {
   if (endedByUser && state.player) state.player.interrupt();
   addTranscript("system", endedByUser ? "考生按下結束，考試結束，產生回饋中…" : "考試結束，產生回饋中…");
   startStudy();
-  scheduleDriveSave();
+  recordChanged();
 
   const send = (opening) =>
     sendControl(
@@ -285,7 +285,7 @@ function receiveFeedback(feedback) {
   addTranscript("system", "回饋已產生");
   renderFeedback();
   render();
-  scheduleDriveSave();
+  recordChanged();
   // Let the examiner finish its closing sentence, then hang up
   afterExaminerTurn(() => stopSession());
 }
@@ -763,7 +763,7 @@ function stopSession() {
   if (state.startedAt && !state.endedAt) state.endedAt = Date.now();
   if (state.phase !== PHASE.IDLE) state.phase = state.startedAt ? PHASE.DONE : PHASE.IDLE;
   render();
-  scheduleDriveSave();
+  recordChanged();
 }
 
 function resetExam() {
@@ -1298,13 +1298,20 @@ function startTutor() {
   }
   const transcript = transcriptAsText();
   Object.assign(tutor, {
-    id: `tutor-${Date.now()}`,
+    id: sessionRecordId(),
     createdAt: state.startedAt || Date.now(),
     ...sessionSummary(),
     transcript,
     turns: [{ role: "user", text: buildTutorOpening(transcript, state.part2.card) }],
   });
   askTutor(tutor);
+}
+
+// A past session from the history that had no tutor review yet
+function startViewerTutor() {
+  if (!viewer.transcript || viewer.turns.length) return;
+  viewer.turns = [{ role: "user", text: buildTutorOpening(viewer.transcript, viewer.card || null) }];
+  askTutor(viewer);
 }
 
 function replyTutor(chat, text) {
@@ -1349,6 +1356,7 @@ function askTutor(chat) {
       if (chat.controller !== controller) return;
       console.error("Tutor failed:", error);
       chat.turns.splice(chat.turns.indexOf(reply), 1); // a cut-off answer can't be continued
+      if (chat === viewer && chat.turns.length === 1) chat.turns = []; // the first review failed: offer it again
       Object.assign(chat, { status: "error", error: error.message });
     })
     .finally(() => {
@@ -1418,7 +1426,7 @@ function renderChat(chat) {
     status.append(`批改失敗：${chat.error} `);
     const btn = makeEl("button", "link hints-action", "重試");
     btn.type = "button";
-    btn.addEventListener("click", () => (chat.turns.length ? askTutor(chat) : startTutor()));
+    btn.addEventListener("click", () => (chat.turns.length ? askTutor(chat) : chat === viewer ? startViewerTutor() : startTutor()));
     status.appendChild(btn);
   }
 }
@@ -1453,9 +1461,48 @@ function storeHistory(list) {
   return false;
 }
 
+function putRecord(record) {
+  const list = loadHistory().filter((r) => r.id !== record.id);
+  if (!storeHistory([record, ...list])) showNotice("練習紀錄無法儲存（瀏覽器空間不足或是無痕模式）。", "error");
+  renderHistory();
+}
+
+function sessionRecordId() {
+  return `session-${state.startedAt}`;
+}
+
+// The whole page of the exam on screen: feedback, study lists, hints, tutor, transcript
+function saveSessionRecord() {
+  if (!hasRecordToSave() || ![PHASE.FEEDBACK, PHASE.DONE].includes(state.phase)) return;
+  const id = sessionRecordId();
+  const old = loadHistory().find((r) => r.id === id);
+  putRecord({
+    id,
+    createdAt: state.startedAt,
+    updatedAt: Date.now(),
+    ...sessionSummary(),
+    transcript: transcriptAsText(),
+    card: state.part2.card,
+    snapshot: sessionSnapshot(),
+    turns: tutor.id === id ? tutor.turns.map(({ role, text }) => ({ role, text })) : old?.turns || [],
+  });
+}
+
+// The record grew after the exam: keep it in the history and on Drive
+function recordChanged() {
+  saveSessionRecord();
+  scheduleDriveSave();
+}
+
 function saveChat(chat) {
   if (!chat.id) return;
-  const record = {
+  if (chat === tutor) {
+    saveSessionRecord();
+    return;
+  }
+  const old = loadHistory().find((r) => r.id === chat.id) || {};
+  putRecord({
+    ...old,
     id: chat.id,
     createdAt: chat.createdAt,
     updatedAt: Date.now(),
@@ -1463,14 +1510,11 @@ function saveChat(chat) {
     subtitle: chat.subtitle,
     transcript: chat.transcript,
     turns: chat.turns.map(({ role, text }) => ({ role, text })),
-  };
-  const list = loadHistory().filter((r) => r.id !== chat.id);
-  if (!storeHistory([record, ...list])) showNotice("家教複習紀錄無法儲存（瀏覽器空間不足或是無痕模式）。", "error");
-  renderHistory();
+  });
 }
 
 function deleteRecord(id) {
-  if (!confirm("刪除這筆家教複習紀錄？")) return;
+  if (!confirm("刪除這筆練習紀錄？")) return;
   storeHistory(loadHistory().filter((r) => r.id !== id));
   if (viewer.id === id && $("historyDialog").open) $("historyDialog").close();
   renderHistory();
@@ -1504,24 +1548,27 @@ function renderHistory() {
 }
 
 function openRecord(id) {
-  // The review of the session on screen: just go there
-  if (id === tutor.id && !$("tutor").hidden) {
-    $("tutor").scrollIntoView({ behavior: "smooth", block: "start" });
+  // The session on screen: just go there
+  if (state.startedAt && id === sessionRecordId() && state.phase === PHASE.DONE) {
+    const target = !$("feedback").hidden ? $("feedback") : !$("tutor").hidden ? $("tutor") : $("transcript");
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   const record = loadHistory().find((r) => r.id === id);
   if (!record) return;
   if (viewer.controller) viewer.controller.abort();
-  const last = record.turns[record.turns.length - 1];
+  const last = record.turns?.[record.turns.length - 1];
   Object.assign(viewer, {
     id: record.id,
     createdAt: record.createdAt,
     title: record.title,
     subtitle: record.subtitle,
     transcript: record.transcript || "",
-    turns: record.turns.map((t) => ({ ...t })),
-    status: last && last.role === "model" ? "ready" : "error",
-    error: last && last.role === "model" ? "" : "上次的回覆沒有完成",
+    card: record.card || null,
+    snapshot: record.snapshot || null,
+    turns: (record.turns || []).map((t) => ({ ...t })),
+    status: !last ? "idle" : last.role === "model" ? "ready" : "error",
+    error: !last || last.role === "model" ? "" : "上次的回覆沒有完成",
     controller: null,
   });
   const dialog = $("historyDialog");
@@ -1533,7 +1580,17 @@ function openRecord(id) {
 }
 
 function renderViewer() {
-  $("historyTitle").textContent = viewer.title || "家教複習";
+  $("historyTitle").textContent = viewer.title || "練習紀錄";
+  const full = $("historyRecord");
+  full.hidden = !viewer.snapshot;
+  // Built once per record, not on every streamed tutor chunk
+  if (viewer.snapshot && full.dataset.id !== viewer.id) {
+    renderMarkdown(full, buildMarkdown(viewer.snapshot, [], { transcript: false }).replace(/^# .*\n+(- .*\n)*/, ""));
+    full.dataset.id = viewer.id;
+  }
+  if (!viewer.snapshot) full.dataset.id = "";
+  $("historyTutorHead").hidden = !viewer.snapshot;
+  $("historyTutorBtn").hidden = !(viewer.snapshot && viewer.transcript && !viewer.turns.length && viewer.status !== "streaming");
   $("historyMeta").textContent = [formatWhen(viewer.createdAt), viewer.subtitle].filter(Boolean).join(" · ");
   $("historyTranscript").textContent = viewer.transcript;
   $("historyTranscriptBox").hidden = !viewer.transcript;
@@ -1541,6 +1598,18 @@ function renderViewer() {
 }
 
 function downloadRecord() {
+  if (viewer.snapshot) {
+    const blob = new Blob([buildMarkdown(viewer.snapshot, viewer.turns)], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = recordFileName(viewer.createdAt);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
   const md = [`# 家教複習：${viewer.title}`, "", `- 日期：${new Date(viewer.createdAt).toLocaleString("zh-TW", { hour12: false })}`];
   if (viewer.subtitle) md.push(`- 話題：${viewer.subtitle}`);
   for (const turn of viewer.turns.slice(1).filter((t) => t.text)) {
@@ -1665,7 +1734,7 @@ function startStudy(only) {
       .finally(() => {
         if (study.controller !== controller) return;
         renderStudy();
-        scheduleDriveSave();
+        recordChanged();
       });
   }
   renderStudy();
@@ -1913,29 +1982,46 @@ function quoteMd(text) {
   return String(text).trim().split("\n").map((l) => `> ${l}`).join("\n");
 }
 
-function buildMarkdown() {
-  const started = state.startedAt ? new Date(state.startedAt) : new Date();
-  const duration = state.startedAt ? ((state.endedAt || Date.now()) - state.startedAt) / 1000 : 0;
+// Everything on the page after an exam, as plain data (kept in the history)
+function sessionSnapshot() {
+  return {
+    startedAt: state.startedAt,
+    endedAt: state.endedAt,
+    model: MODEL,
+    mode: state.mode,
+    plan: [...state.plan],
+    examTopics: state.examTopics,
+    feedback: state.feedback,
+    vocab: study.vocab.status === "ready" ? study.vocab.data : null,
+    fixes: study.fixes.status === "ready" ? study.fixes.data : null,
+    hintLog: state.hintLog.map(({ part, label, data }) => ({ part, label, data })),
+    transcript: state.transcript.map(({ role, text, part }) => ({ role, text, part })),
+  };
+}
+
+function buildMarkdown(snap = sessionSnapshot(), tutorTurns = tutor.turns, { transcript = true } = {}) {
+  const started = snap.startedAt ? new Date(snap.startedAt) : new Date();
+  const duration = snap.startedAt ? ((snap.endedAt || Date.now()) - snap.startedAt) / 1000 : 0;
   const md = [];
 
   md.push("# IELTS Speaking 模擬考紀錄", "");
   md.push(`- 日期：${started.toLocaleString("zh-TW", { hour12: false })}`);
-  md.push(`- 模型：${MODEL}`);
+  md.push(`- 模型：${snap.model || MODEL}`);
   md.push(`- 總時長：${formatClock(duration)}`);
-  md.push(`- 練習範圍：${PRACTICE_MODES[state.mode].label}`);
-  const topics = state.examTopics;
+  md.push(`- 練習範圍：${PRACTICE_MODES[snap.mode]?.label || snap.mode}`);
+  const topics = snap.examTopics;
   if (topics) {
     const mark = (t) => (t.isNew ? "（本期新題）" : "");
     md.push(`- 題庫：${QUESTION_BANK_LABEL}`);
-    if (state.plan.includes(1)) {
+    if (snap.plan.includes(1)) {
       md.push(`- Part 1 話題：${topics.opener.topic}、${topics.part1.map((t) => t.topic + mark(t)).join("、")}`);
     }
-    if (state.plan.includes(2) || state.plan.includes(3)) {
-      md.push(`- ${state.plan.includes(2) ? "Part 2 題卡" : "Part 3 討論主題"}：Describe ${topics.part2.card}${mark(topics.part2)}`);
+    if (snap.plan.includes(2) || snap.plan.includes(3)) {
+      md.push(`- ${snap.plan.includes(2) ? "Part 2 題卡" : "Part 3 討論主題"}：Describe ${topics.part2.card}${mark(topics.part2)}`);
     }
   }
 
-  const fb = state.feedback;
+  const fb = snap.feedback;
   if (fb) {
     const overall = overallBand(fb);
     md.push(`- 總分估計：${overall === null ? "–" : overall.toFixed(1)}（四項平均，取最接近的 0.5）`, "");
@@ -1970,18 +2056,17 @@ function buildMarkdown() {
   }
 
 
-  const tutorTurns = tutor.turns.slice(1).filter((t) => t.text);
-  if (tutorTurns.length) {
+  const tutorReplies = tutorTurns.slice(1).filter((t) => t.text);
+  if (tutorReplies.length) {
     md.push("", "## 家教複習", "");
-    for (const turn of tutorTurns) {
+    for (const turn of tutorReplies) {
       // Push the tutor's own headings below "## 家教複習"
       const reply = turn.text.trim().replace(/^(#{1,4}) /gm, "##$1 ");
       md.push(turn.role === "model" ? reply : `**我的回覆：**\n\n${quoteMd(turn.text)}`, "");
     }
   }
 
-  const vocab = study.vocab.status === "ready" ? study.vocab.data : null;
-  const fixes = study.fixes.status === "ready" ? study.fixes.data : null;
+  const { vocab, fixes } = snap;
   if (vocab?.topics.length || fixes?.length) {
     md.push("", "## 背誦清單", "");
     if (vocab?.topics.length) {
@@ -2011,9 +2096,9 @@ function buildMarkdown() {
     }
   }
 
-  if (state.hintLog.length) {
+  if (snap.hintLog?.length) {
     md.push("", "## 提示詞彙", "");
-    for (const { part, label, data } of state.hintLog) {
+    for (const { part, label, data } of snap.hintLog) {
       md.push(`### Part ${part}：${label}`, "");
       if (data.starter) md.push(`開頭：${data.starter}`, "");
       data.phrases.forEach((p) => md.push(`- **${p.en}** ${p.zh}${p.example ? ` — _${p.example}_` : ""}`));
@@ -2022,9 +2107,10 @@ function buildMarkdown() {
     }
   }
 
+  if (!transcript) return md.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
   md.push("", "## 逐字稿", "", "_逐字稿由語音辨識自動產生，可能有辨識錯誤。_");
   let currentPart = -1;
-  for (const entry of state.transcript) {
+  for (const entry of snap.transcript) {
     if (entry.part !== currentPart) {
       currentPart = entry.part;
       md.push("", `### ${currentPart ? `Part ${currentPart}` : "開場"}`, "");
@@ -2040,8 +2126,8 @@ function buildMarkdown() {
   return md.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-function recordFileName() {
-  const d = state.startedAt ? new Date(state.startedAt) : new Date();
+function recordFileName(startedAt = state.startedAt) {
+  const d = startedAt ? new Date(startedAt) : new Date();
   const pad = (n) => String(n).padStart(2, "0");
   return `ielts-speaking-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.md`;
 }
@@ -2355,6 +2441,7 @@ window.addEventListener("DOMContentLoaded", () => {
   bindChatForm(viewer, "historyInput");
   $("historyClose").addEventListener("click", () => $("historyDialog").close());
   $("historyDownload").addEventListener("click", downloadRecord);
+  $("historyTutorBtn").addEventListener("click", startViewerTutor);
   $("historyDialog").addEventListener("close", renderHistory);
   // Click on the backdrop closes the dialog
   $("historyDialog").addEventListener("click", (e) => {
