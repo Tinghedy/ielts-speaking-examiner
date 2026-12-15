@@ -571,8 +571,6 @@ async function startExam() {
   state.phase = PHASE.CONNECTING;
   render();
   showNotice("");
-  // Sign-in popups need the click, so get the token now for the upload after the exam
-  if (driveLinked() && drive.tokenClient && !driveHasToken()) requestDriveToken().catch(() => {});
 
   try {
     // Audio contexts must be created synchronously in the click handler (iOS)
@@ -2213,7 +2211,10 @@ function renderDrive() {
   const box = $("driveStatus");
   const show = linked && driveSave.status !== "idle";
   box.hidden = !show;
-  if (!show) return;
+  if (!show) {
+    $("driveBar").hidden = true;
+    return;
+  }
   box.dataset.kind = driveSave.status;
   const time = driveSave.savedAt
     ? new Date(driveSave.savedAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false })
@@ -2227,6 +2228,13 @@ function renderDrive() {
   $("driveStatusText").textContent = text;
   $("driveRetryBtn").hidden = !["needauth", "error"].includes(driveSave.status);
   $("driveRetryBtn").textContent = driveSave.status === "needauth" ? "登入並儲存" : "重試";
+  // Never sign in during the exam (the popup stalls audio on phones): offer it after
+  const bar = $("driveBar");
+  bar.hidden = !["needauth", "error"].includes(driveSave.status);
+  bar.dataset.kind = driveSave.status;
+  $("driveBarText").textContent =
+    driveSave.status === "needauth" ? "這次的紀錄還沒存到 Google 雲端硬碟。" : `存到 Google 雲端硬碟失敗：${driveSave.error}`;
+  $("driveBarBtn").textContent = driveSave.status === "needauth" ? "存到 Google 雲端硬碟" : "重試";
 }
 
 // Old records downloaded before Drive was linked: the learner picks them, we upload them
@@ -2382,6 +2390,7 @@ window.addEventListener("DOMContentLoaded", () => {
     renderDrive();
   });
   $("driveRetryBtn").addEventListener("click", () => saveToDrive({ interactive: true }));
+  $("driveBarBtn").addEventListener("click", () => saveToDrive({ interactive: true }));
   $("driveImportBtn").addEventListener("click", () => {
     $("driveImportInput").value = "";
     $("driveImportInput").click();
