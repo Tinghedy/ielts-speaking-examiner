@@ -132,6 +132,10 @@ body {
 .btn.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 .btn.ghost { background: transparent; }
 .export { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.drive-status { grid-column: 1 / -1; margin: 0; font-size: 0.8rem; color: var(--muted); }
+.drive-status[data-kind="saved"] { color: var(--live); }
+.drive-status[data-kind="error"], .drive-status[data-kind="needauth"] { color: var(--danger); }
+.drive-status .link { color: var(--accent); text-decoration: underline; }
 .btn.small { font-size: 0.8rem; padding: 6px 10px; margin-top: 10px; }
 
 /* Part stepper */

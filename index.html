@@ -86,6 +86,15 @@
           <button id="clearKeyBtn" class="link" hidden>清除這台裝置上的 key</button>
           <p class="tip">key 只存在這台裝置的瀏覽器，不會上傳到其他地方。在 Mac 上用 <code>server.py</code> 啟動時可以不填。到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> 取得。</p>
         </div>
+        <div class="apikey drive">
+          <div class="apikey-head">Google 雲端硬碟 <span id="driveState" class="pill" data-kind="off">未連結</span></div>
+          <div id="driveLinkForm" class="apikey-row">
+            <input id="driveClientId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="OAuth 用戶端 ID（….apps.googleusercontent.com）" />
+            <button id="driveLinkBtn" class="btn small">連結</button>
+          </div>
+          <button id="driveUnlinkBtn" class="link" hidden>取消連結</button>
+          <p class="tip">連結後，每次考完會自動把逐字稿與回饋（.md）存到雲端硬碟的「<span id="driveFolderName">IELTS 口說紀錄</span>」資料夾，之後的背誦清單和家教批改也會更新到同一個檔案。</p>
+        </div>
         <label>考官聲音
           <select id="voiceSelect">
             <option value="Charon" selected>Charon（沉穩）</option>
@@ -107,6 +116,7 @@
       <div class="export">
         <button id="downloadBtn" class="btn ghost" disabled>下載逐字稿與回饋（.md）</button>
         <button id="copyBtn" class="btn ghost" disabled>Copy 我所有的對話</button>
+        <p id="driveStatus" class="drive-status" hidden><span id="driveStatusText"></span> <button id="driveRetryBtn" class="link" type="button" hidden>重試</button></p>
       </div>
     </aside>
 
@@ -239,6 +249,7 @@
   <script src="hints.js"></script>
   <script src="study.js"></script>
   <script src="tutor.js"></script>
+  <script src="drive.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
   <script src="app.js"></script>

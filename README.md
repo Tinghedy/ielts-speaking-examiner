@@ -73,7 +73,23 @@
 
 - **下載逐字稿與回饋（.md）**：把整次的逐字稿、回饋、單字和家教批改存成一個檔案。
 - **Copy 我所有的對話**：一鍵複製你和考官的完整對話，方便貼到其他地方。
+- **自動存到 Google 雲端硬碟（可選）**：在「設定」連結 Google 雲端硬碟後，每次考完會自動把同一份 .md 存到雲端硬碟的「**IELTS 口說紀錄**」資料夾。背誦清單、回饋和家教批改出來後，會更新同一個檔案，不會多出重複的檔案。換手機或電腦也會存進同一個資料夾。
 - **家教複習紀錄**：左側欄會保存你過去的家教批改，點開就能重看，也能接著回覆家教，就像打開舊的聊天室。
+
+### 連結 Google 雲端硬碟（可選）
+
+第一次要先到 Google Cloud 拿一個「OAuth 用戶端 ID」，之後每台裝置只要貼上它、按「連結」就好。
+
+1. 打開 <https://console.cloud.google.com/>，建立一個專案（名稱隨意）。
+2. 到「API 和服務 → 程式庫」，搜尋 **Google Drive API**，按「啟用」。
+3. 到「Google Auth Platform」（或「OAuth 同意畫面」）：使用者類型選「外部」，填應用程式名稱和你的 Email。在「目標對象」把自己的 Google 帳號加進「測試使用者」。
+4. 到「用戶端 → 建立用戶端」：應用程式類型選「網頁應用程式」，「已授權的 JavaScript 來源」加上 `https://tinghedy.github.io`（在本機測試的話再加 `http://localhost:8000`）。
+5. 複製產生的用戶端 ID（結尾是 `.apps.googleusercontent.com`）。
+6. 回到網站的「設定 → Google 雲端硬碟」，貼上 ID，按「連結」，在 Google 視窗裡允許存取。
+
+> 網站只會用到 `drive.file` 權限：只能看到、修改它自己建立的資料夾和檔案，看不到你雲端硬碟裡的其他東西。
+
+之後每次按「開始考試」，如果 Google 登入已經過期，會跳出一個 Google 視窗自動重新登入。考完畫面左下方會顯示「已存到 Google 雲端硬碟「IELTS 口說紀錄」」。如果顯示「需要重新登入」，按「登入並儲存」就好。
 
 ### 練習小建議
 
@@ -156,6 +172,7 @@ python3 -m http.server 8000
 | `hints.js` | 提示詞彙，以及共用的 `generateContent()`、`withTimeout()`、`apiError()` |
 | `study.js` | 背誦清單：主題單字（Google Search grounding）與錯誤修正 |
 | `tutor.js` | 家教複習的 prompt 與串流請求 |
+| `drive.js` | Google 雲端硬碟：Google Identity Services 登入（`drive.file`）、找或建立「IELTS 口說紀錄」資料夾、上傳與覆寫 .md |
 | `manifest.webmanifest`、`icons/` | PWA（加入主畫面）設定 |
 | `writing/index.html` | 寫作練習頁（獨立頁面，共用 `../style.css` 的配色、頂部列與按鈕） |
 | `writing/writing.js` | 寫作頁邏輯：A／B 模式、計時、字數、草稿、儲存、複製、練習紀錄與連續天數 |
@@ -188,6 +205,7 @@ python3 -m http.server 8000
 
 - 回饋由 Live 考官透過 `submit_feedback` 工具回傳，所以它聽得到錄音、能評估發音。
 - 背誦清單在考試結束時自動產生：主題單字用 Google Search grounding 搜尋，額度不足（400 / 403 / 429）時會改用不搜尋的方式重試；錯誤修正則使用 JSON schema 輸出。
+- 連結雲端硬碟後，考試結束（進入回饋階段、或連線中止）2 秒後把 `buildMarkdown()` 上傳成新檔；之後回饋、背誦清單、家教回覆完成時，用 `PATCH` 覆寫同一個檔案（`scheduleDriveSave()` / `saveToDrive()`）。存取權杖在按「開始考試」時取得（登入視窗需要使用者點擊才不會被擋），過期就在畫面上顯示「登入並儲存」按鈕。
 - 家教複習要使用者按按鈕才開始，以 SSE 串流顯示，畫面用 [marked](https://marked.js.org/) 12.0.2 轉換 Markdown，再用 [DOMPurify](https://github.com/cure53/DOMPurify) 3.1.6 過濾（都從 cdnjs 載入，載入失敗時改顯示純文字）。
 
 ### 瀏覽器儲存（localStorage）
@@ -199,6 +217,7 @@ python3 -m http.server 8000
 | `ielts-examiner.practice-mode` | 上次選的練習範圍 |
 | `ielts-examiner.hints-on` | 提示詞彙開關 |
 | `ielts-examiner.tutor-history` | 家教複習紀錄，最多 30 筆 |
+| `ielts-examiner.drive` | Google 雲端硬碟的 OAuth 用戶端 ID 與資料夾 ID（存取權杖只放在記憶體） |
 | `ielts-writing.records` | 寫作練習紀錄，最多 300 筆 |
 | `ielts-writing.current` | 目前練習的寫作題目（按「換一題」才會換） |
 | `ielts-writing.recent` | 最近 3 個寫作題目（換題時避開） |

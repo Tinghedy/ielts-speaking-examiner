@@ -241,6 +241,7 @@ function requestFeedback(endedByUser) {
   if (endedByUser && state.player) state.player.interrupt();
   addTranscript("system", endedByUser ? "考生按下結束，考試結束，產生回饋中…" : "考試結束，產生回饋中…");
   startStudy();
+  scheduleDriveSave();
 
   const send = (opening) =>
     sendControl(
@@ -284,6 +285,7 @@ function receiveFeedback(feedback) {
   addTranscript("system", "回饋已產生");
   renderFeedback();
   render();
+  scheduleDriveSave();
   // Let the examiner finish its closing sentence, then hang up
   afterExaminerTurn(() => stopSession());
 }
@@ -569,6 +571,8 @@ async function startExam() {
   state.phase = PHASE.CONNECTING;
   render();
   showNotice("");
+  // Sign-in popups need the click, so get the token now for the upload after the exam
+  if (driveLinked() && drive.tokenClient && !driveHasToken()) requestDriveToken().catch(() => {});
 
   try {
     // Audio contexts must be created synchronously in the click handler (iOS)
@@ -759,6 +763,7 @@ function stopSession() {
   if (state.startedAt && !state.endedAt) state.endedAt = Date.now();
   if (state.phase !== PHASE.IDLE) state.phase = state.startedAt ? PHASE.DONE : PHASE.IDLE;
   render();
+  scheduleDriveSave();
 }
 
 function resetExam() {
@@ -783,6 +788,7 @@ function resetExam() {
     lastExaminerAt: 0,
     nudgedFor: 0, // lastCandidateAt of the answer we already nudged after
   });
+  resetDriveSave();
   resetHints();
   resetStudy();
   resetTutor();
@@ -1337,6 +1343,7 @@ function askTutor(chat) {
       reply.text = text;
       chat.status = "ready";
       saveChat(chat);
+      if (chat === tutor) scheduleDriveSave();
     })
     .catch((error) => {
       if (chat.controller !== controller) return;
@@ -1656,7 +1663,9 @@ function startStudy(only) {
         Object.assign(slot, { status: "error", error: error.message });
       })
       .finally(() => {
-        if (study.controller === controller) renderStudy();
+        if (study.controller !== controller) return;
+        renderStudy();
+        scheduleDriveSave();
       });
   }
   renderStudy();
@@ -2031,10 +2040,14 @@ function buildMarkdown() {
   return md.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-function downloadMarkdown() {
+function recordFileName() {
   const d = state.startedAt ? new Date(state.startedAt) : new Date();
   const pad = (n) => String(n).padStart(2, "0");
-  const name = `ielts-speaking-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.md`;
+  return `ielts-speaking-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.md`;
+}
+
+function downloadMarkdown() {
+  const name = recordFileName();
   const blob = new Blob([buildMarkdown()], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -2044,6 +2057,119 @@ function downloadMarkdown() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ─── Google Drive (each exam's record goes to a fixed folder) ────────────────
+
+const DRIVE_SAVE_DELAY_MS = 2000;
+let driveSave = newDriveSave();
+
+function newDriveSave() {
+  return { fileId: null, status: "idle", error: "", savedAt: 0, timer: 0, running: false, dirty: false };
+}
+
+function resetDriveSave() {
+  clearTimeout(driveSave.timer);
+  driveSave = newDriveSave();
+  renderDrive();
+}
+
+function hasRecordToSave() {
+  return Boolean(state.startedAt) && state.transcript.some((e) => e.role !== "system");
+}
+
+// Called whenever the record grows after the exam (feedback, study lists, tutor)
+function scheduleDriveSave() {
+  if (!driveLinked() || !hasRecordToSave()) return;
+  if (![PHASE.FEEDBACK, PHASE.DONE].includes(state.phase)) return;
+  clearTimeout(driveSave.timer);
+  driveSave.timer = setTimeout(() => saveToDrive(), DRIVE_SAVE_DELAY_MS);
+}
+
+async function saveToDrive({ interactive = false } = {}) {
+  const job = driveSave;
+  clearTimeout(job.timer);
+  if (!driveLinked() || !hasRecordToSave()) return;
+  // Ask for the token first: the sign-in popup must open inside the click
+  const tokenRequest = interactive ? requestDriveToken() : null;
+  if (job.running) {
+    job.dirty = true;
+    return;
+  }
+  job.running = true;
+  Object.assign(job, { status: "saving", error: "" });
+  renderDrive();
+  try {
+    if (tokenRequest) await tokenRequest;
+    do {
+      job.dirty = false;
+      job.fileId = await uploadDriveMarkdown(recordFileName(), buildMarkdown(), job.fileId);
+    } while (job.dirty && job === driveSave);
+    Object.assign(job, { status: "saved", savedAt: Date.now() });
+  } catch (error) {
+    console.error("Drive upload failed:", error);
+    Object.assign(job, { status: error.needsAuth ? "needauth" : "error", error: error.message });
+  } finally {
+    job.running = false;
+    if (job === driveSave) renderDrive();
+  }
+}
+
+function renderDrive() {
+  const linked = driveLinked();
+  $("driveState").textContent = linked ? "已連結" : "未連結";
+  $("driveState").dataset.kind = linked ? "on" : "off";
+  $("driveLinkForm").hidden = linked;
+  $("driveUnlinkBtn").hidden = !linked;
+  $("driveFolderName").textContent = DRIVE_FOLDER_NAME;
+
+  const box = $("driveStatus");
+  const show = linked && driveSave.status !== "idle";
+  box.hidden = !show;
+  if (!show) return;
+  box.dataset.kind = driveSave.status;
+  const time = driveSave.savedAt
+    ? new Date(driveSave.savedAt).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false })
+    : "";
+  const text = {
+    saving: "正在存到 Google 雲端硬碟…",
+    saved: `已存到 Google 雲端硬碟「${DRIVE_FOLDER_NAME}」（${time}）`,
+    needauth: "需要重新登入 Google 才能存到雲端硬碟。",
+    error: `存到雲端硬碟失敗：${driveSave.error}`,
+  }[driveSave.status];
+  $("driveStatusText").textContent = text;
+  $("driveRetryBtn").hidden = !["needauth", "error"].includes(driveSave.status);
+  $("driveRetryBtn").textContent = driveSave.status === "needauth" ? "登入並儲存" : "重試";
+}
+
+async function linkDrive() {
+  const input = $("driveClientId");
+  const clientId = input.value.trim() || loadDriveSettings().clientId || "";
+  if (!/\.apps\.googleusercontent\.com$/.test(clientId)) {
+    showNotice("用戶端 ID 應該以 .apps.googleusercontent.com 結尾。", "error");
+    return;
+  }
+  const previous = loadDriveSettings();
+  try {
+    if (previous.clientId !== clientId) drive.tokenClient = null;
+    if (!drive.tokenClient) {
+      await loadGis();
+      initTokenClient(clientId);
+    }
+    await requestDriveToken({ consent: true });
+  } catch (error) {
+    showNotice(`無法連結 Google 雲端硬碟：${error.message}`, "error");
+    return;
+  }
+  if (!saveDriveSettings({ ...(previous.clientId === clientId ? previous : {}), clientId })) {
+    showNotice("無法儲存設定（瀏覽器可能是無痕模式）。", "error");
+    return;
+  }
+  input.value = "";
+  showNotice(`已連結 Google 雲端硬碟。之後每次考完，紀錄會自動存到「${DRIVE_FOLDER_NAME}」資料夾。`, "info");
+  renderDrive();
+  // A finished exam on screen gets saved right away
+  if (hasRecordToSave() && [PHASE.FEEDBACK, PHASE.DONE].includes(state.phase)) saveToDrive();
 }
 
 async function copyConversation() {
@@ -2111,6 +2237,16 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     if (tutor.status === "nokey") tutor.turns.length ? askTutor(tutor) : startTutor();
   });
+  $("driveLinkBtn").addEventListener("click", linkDrive);
+  $("driveUnlinkBtn").addEventListener("click", () => {
+    unlinkDrive();
+    resetDriveSave();
+    renderDrive();
+  });
+  $("driveRetryBtn").addEventListener("click", () => saveToDrive({ interactive: true }));
+  $("settings").addEventListener("toggle", () => {
+    if ($("settings").open) loadGis().catch(() => {});
+  });
   $("clearKeyBtn").addEventListener("click", () => {
     saveApiKey("");
     renderApiKey();
@@ -2167,6 +2303,8 @@ window.addEventListener("DOMContentLoaded", () => {
 
   populateMics();
   renderApiKey();
+  renderDrive();
+  prepareDrive().catch((error) => console.error("Google sign-in script:", error));
   render();
   state.tickTimer = setInterval(tick, 250);
 });
