@@ -2121,6 +2121,7 @@ function renderDrive() {
   $("driveState").dataset.kind = linked ? "on" : "off";
   $("driveLinkForm").hidden = linked;
   $("driveUnlinkBtn").hidden = !linked;
+  $("driveImport").hidden = !linked;
   $("driveFolderName").textContent = DRIVE_FOLDER_NAME;
 
   const box = $("driveStatus");
@@ -2140,6 +2141,57 @@ function renderDrive() {
   $("driveStatusText").textContent = text;
   $("driveRetryBtn").hidden = !["needauth", "error"].includes(driveSave.status);
   $("driveRetryBtn").textContent = driveSave.status === "needauth" ? "登入並儲存" : "重試";
+}
+
+// Old records downloaded before Drive was linked: the learner picks them, we upload them
+const driveImport = { files: [], status: "idle", text: "" };
+
+function renderDriveImport() {
+  const box = $("driveImportStatus");
+  box.hidden = driveImport.status === "idle";
+  box.dataset.kind = driveImport.status;
+  $("driveImportText").textContent = driveImport.text;
+  $("driveImportRetry").hidden = driveImport.status !== "needauth";
+  $("driveImportBtn").disabled = driveImport.status === "saving";
+}
+
+async function importToDrive({ interactive = false } = {}) {
+  const tokenRequest = interactive ? requestDriveToken() : null;
+  const files = driveImport.files;
+  if (!files.length || driveImport.status === "saving") return;
+  Object.assign(driveImport, { status: "saving", text: `匯入中…（0／${files.length}）` });
+  renderDriveImport();
+  let added = 0;
+  let skipped = 0;
+  try {
+    if (tokenRequest) await tokenRequest;
+    else if (!driveHasToken()) {
+      const error = new Error("需要登入 Google");
+      error.needsAuth = true;
+      throw error;
+    }
+    for (const file of files) {
+      if (await importDriveMarkdown(file.name, await file.text())) added++;
+      else skipped++;
+      driveImport.text = `匯入中…（${added + skipped}／${files.length}）`;
+      renderDriveImport();
+    }
+    driveImport.files = [];
+    Object.assign(driveImport, {
+      status: "saved",
+      text: `已匯入 ${added} 個檔案到「${DRIVE_FOLDER_NAME}」${skipped ? `，${skipped} 個已經在資料夾裡，略過` : ""}。`,
+    });
+  } catch (error) {
+    console.error("Drive import failed:", error);
+    driveImport.files = files.slice(added + skipped);
+    Object.assign(driveImport, {
+      status: error.needsAuth ? "needauth" : "error",
+      text: error.needsAuth
+        ? `還有 ${driveImport.files.length} 個檔案要匯入，需要先登入 Google。`
+        : `匯入失敗：${error.message}（已匯入 ${added} 個）`,
+    });
+  }
+  renderDriveImport();
 }
 
 async function linkDrive() {
@@ -2244,6 +2296,15 @@ window.addEventListener("DOMContentLoaded", () => {
     renderDrive();
   });
   $("driveRetryBtn").addEventListener("click", () => saveToDrive({ interactive: true }));
+  $("driveImportBtn").addEventListener("click", () => {
+    $("driveImportInput").value = "";
+    $("driveImportInput").click();
+  });
+  $("driveImportInput").addEventListener("change", (e) => {
+    driveImport.files = [...e.target.files];
+    importToDrive();
+  });
+  $("driveImportRetry").addEventListener("click", () => importToDrive({ interactive: true }));
   $("settings").addEventListener("toggle", () => {
     if ($("settings").open) loadGis().catch(() => {});
   });

@@ -92,6 +92,11 @@
             <input id="driveClientId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="OAuth 用戶端 ID（….apps.googleusercontent.com）" />
             <button id="driveLinkBtn" class="btn small">連結</button>
           </div>
+          <div id="driveImport" class="drive-import" hidden>
+            <button id="driveImportBtn" class="btn small ghost" type="button">匯入以前的紀錄（.md）</button>
+            <input id="driveImportInput" type="file" accept=".md,text/markdown" multiple hidden />
+            <p id="driveImportStatus" class="drive-status" hidden><span id="driveImportText"></span> <button id="driveImportRetry" class="link" type="button" hidden>登入並匯入</button></p>
+          </div>
           <button id="driveUnlinkBtn" class="link" hidden>取消連結</button>
           <p class="tip">連結後，每次考完會自動把逐字稿與回饋（.md）存到雲端硬碟的「<span id="driveFolderName">IELTS 口說紀錄</span>」資料夾，之後的背誦清單和家教批改也會更新到同一個檔案。</p>
         </div>

@@ -203,6 +203,21 @@ async function uploadDriveMarkdown(name, content, fileId) {
   return created.id;
 }
 
+// Upload a file the learner picked, unless the folder already has one with that name
+async function importDriveMarkdown(name, content) {
+  if (!driveHasToken()) {
+    const error = new Error("需要重新連結 Google 雲端硬碟");
+    error.needsAuth = true;
+    throw error;
+  }
+  const folderId = await ensureDriveFolder();
+  const q = `'${folderId}' in parents and name='${name.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and trashed=false`;
+  const found = await driveFetch(`${DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&spaces=drive`);
+  if (found.files?.length) return false;
+  await uploadDriveMarkdown(name, content, null);
+  return true;
+}
+
 function unlinkDrive() {
   if (drive.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(drive.token, () => {});
   Object.assign(drive, { token: "", tokenExpiresAt: 0, tokenClient: null });
